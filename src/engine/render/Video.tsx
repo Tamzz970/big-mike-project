@@ -17,6 +17,7 @@ import {Character, setCharTint} from '../chars/rig';
 import {setFaceLight, sunOffset} from '../chars/faceLight';   // engine v2: face light (no-op in the lite tier)
 import {WORDS, CAPS} from '@story/timeline';
 import {INTERIOR} from '@story/look';
+import * as SL from '@story/look';   // optional story flag SUN_REMOTE (v2): sun + shadow box follow sets far from the downtown street
 import {AUDIO, SetBefore, SetAfter, useSetData} from '@story/set';
 import {moodAt} from '../kits/grocery/store';
 export {TOTAL};
@@ -45,7 +46,8 @@ const LAMPS: V3[] = [[0, 2.95, -10], [0, 2.95, -6], [0, 2.95, -2], [0, 2.95, 1.5
 
 const Lights: React.FC<{f: number; extra: string[]; at: THREE.Vector3}> = ({f, extra, at}) => {
   const k = moodAt(f), spotT = useMemo(() => new THREE.Object3D(), []), keyT = useMemo(() => new THREE.Object3D(), []), poolT = useMemo(() => new THREE.Object3D(), []);
-  const sh = shotAt(f), wk = !!INTERIOR && INTERIOR.shots.includes(sh.name), ox = wk ? INTERIOR.centre[0] : Math.max(-40, Math.min(40, at.x)), oz = wk ? INTERIOR.centre[1] : Math.max(2, Math.min(16, at.z));
+  const sh = shotAt(f), wk = !!INTERIOR && INTERIOR.shots.includes(sh.name), remote = !!(SL as any).SUN_REMOTE,
+    ox = wk ? INTERIOR.centre[0] : remote ? at.x : Math.max(-40, Math.min(40, at.x)), oz = wk ? INTERIOR.centre[1] : remote ? at.z : Math.max(2, Math.min(16, at.z));
   const sw = extra.includes('sunsweep') ? (sh.t - 0.5) * 2 : 0;   // time-lapse: the sun swings across the street
   const P = LOOK_PREM, IN = wk ? P.interior : null;   // PREMIUM: the workshop is an interior lit by its practical lamp
   keyT.position.set(ox, 0, oz); poolT.position.set(...(IN ? INTERIOR.pool : [2.6, 0, 2.7]) as V3);
