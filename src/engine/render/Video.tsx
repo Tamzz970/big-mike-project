@@ -17,7 +17,7 @@ import {Character, setCharTint} from '../chars/rig';
 import {setFaceLight, sunOffset} from '../chars/faceLight';   // engine v2: face light (no-op in the lite tier)
 import {WORDS, CAPS} from '@story/timeline';
 import {INTERIOR} from '@story/look';
-import * as SL from '@story/look';   // optional story flag SUN_REMOTE (v2): sun + shadow box follow sets far from the downtown street
+import * as SL from '@story/look';   // optional story hooks: SUN_REMOTE (shadow box follows far sets) and LIGHT_TUNE(shot) (per-shot sun / fill / saturation)
 import {AUDIO, SetBefore, SetAfter, useSetData} from '@story/set';
 import {moodAt} from '../kits/grocery/store';
 export {TOTAL};
@@ -54,6 +54,14 @@ const Lights: React.FC<{f: number; extra: string[]; at: THREE.Vector3}> = ({f, e
   const L0 = LOOK_LIGHT[todAt(f)];   // LOOK rig
   const L = {...L0, hemiI: L0.hemiI * XV('fill', 1), ambI: L0.ambI * XV('fill', 1), sunI: L0.sunI * XV('sun', 1)};   // XV: A/B overrides only
   { const ev = XV('ev', 1); L.sunI *= ev; L.hemiI *= ev; L.ambI *= ev; L.rimI *= ev; L.bounceI *= ev; }
+  { // story LIGHT_TUNE(shot): stronger sun vs shade (lower fill, lower sun elevation, warm sun / cool shade, crisper shadow edge)
+    const TN = (SL as any).LIGHT_TUNE ? (SL as any).LIGHT_TUNE(sh.name) : null;
+    if (TN) {
+      L.hemiI *= TN.fill ?? 1; L.ambI *= TN.fill ?? 1; L.sunI *= TN.sun ?? 1; L.bounceI *= TN.bounce ?? 1; L.rimI *= TN.rim ?? 1;
+      if (TN.sunOff) (L as any).sunOff = TN.sunOff; if (TN.sunColor) (L as any).sun = TN.sunColor;
+      if (TN.skyFill) (L as any).skyFill = TN.skyFill; if (TN.groundFill) (L as any).groundFill = TN.groundFill; if (TN.shr) (L as any).shadowRadius = TN.shr;
+    }
+  }
   if (IN) { L.sunI *= IN.sun; L.hemiI *= IN.sky; L.ambI *= IN.amb; L.rimI *= IN.rim; }
   // PREMIUM shadows: the light sits P.shadow.dist m away along the sun direction and its shadow camera covers +-extent m, so
   // off-screen buildings / awnings / cars throw their shadows into the frame (v4: dist 0 = 13 m, +-11 m)
@@ -119,7 +127,7 @@ const GRADE = GRADE_DAY;
 // DOF (v3): LensBlur from src/v3 after the ink pass; focus = view distance to the current camera subject, blur at
 // infinity by shot size (CU 28 px .. WS 7 px @1080), so subjects are sharp and background signs go soft.
 const _sv = new THREE.Vector3();
-const Post: React.FC<{k: number; focus: number; cInf: number; tod: ReturnType<typeof todAt>; anchor: THREE.Vector3}> = ({k, focus, cInf, tod, anchor}) => {
+const Post: React.FC<{k: number; focus: number; cInf: number; tod: ReturnType<typeof todAt>; anchor: THREE.Vector3; satK?: number; ky?: number[]}> = ({k, focus, cInf, tod, anchor, satK = 1, ky}) => {
   const {camera, scene} = useThree();
   const fx = useMemo(() => {
     const b = new BloomEffect({blendFunction: BlendFunction.ADD, intensity: LOOK_BLOOM.intensity, luminanceThreshold: LOOK_BLOOM.threshold, luminanceSmoothing: LOOK_BLOOM.smoothing, mipmapBlur: true, levels: 6, radius: LOOK_BLOOM.radius});   // LOOK
@@ -131,7 +139,7 @@ const Post: React.FC<{k: number; focus: number; cInf: number; tod: ReturnType<ty
     return {ao, ink: new InkPass(scene, camera as THREE.PerspectiveCamera), bloom: b, tone: new ToneMappingEffect({mode: tm}), grade: g, noise: n, lens: new LensBlur({maxCoC: 18, nearScale: 1.1}), cv};
   }, [camera, scene]);
   fx.lens.focus = Math.max(0.3, focus); fx.lens.cInf = cInf * LOOK_DOF.cInfScale; fx.lens.farDim = 0.08;
-  { const G = LOOK_GRADE[tod]; fx.grade.set({...G, sat: [G.sat[0], G.sat[1], XV('hsat', G.sat[2])]}, GRADE_NIGHT, k); } fx.bloom.intensity = LOOK_BLOOM.intensity + 0.25 * k;   // LOOK
+  { const G = LOOK_GRADE[tod]; fx.grade.set({...G, ...(ky ? {ky} : {}), sat: [G.sat[0] * satK, G.sat[1] * satK, XV('hsat', G.sat[2]) * satK]}, GRADE_NIGHT, k); } fx.bloom.intensity = LOOK_BLOOM.intensity + 0.25 * k;   // LOOK
   // PREMIUM experiments (values move to look.ts once chosen)
   const P = LOOK_PREM;
   PREM.premCookie.value.x = XV('cookie', P.cookie.strength); PREM.premCookie.value.y = XV('ck', P.cookie.tile); PREM.premMacro.value.x = XV('macro', P.macro); PREM.premMacro.value.w = XV('macroh', P.macroGround); PREM.premGround.value.x = XV('ground', P.ground);
@@ -199,7 +207,7 @@ const Inner: React.FC<{f: number; rt: number; width: number; height: number}> = 
         {st.people.map((p, i) => (!p.bg || Math.abs(p.p[0] - cam.x) < 32) && <Character key={i} c={p} f={f} cam={cam} vel={vel[i]} />)}
         <SetAfter d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
         <FX f={f} people={st.people} carts={st.carts} cam={cam} />
-        <Post k={k} focus={cc.focus} cInf={cc.cInf} tod={tod} anchor={cc.anchor} />
+        <Post k={k} focus={cc.focus} cInf={cc.cInf} tod={tod} anchor={cc.anchor} satK={((SL as any).LIGHT_TUNE && (SL as any).LIGHT_TUNE(shotAt(f).name)?.satK) || 1} ky={(SL as any).LIGHT_TUNE ? (SL as any).LIGHT_TUNE(shotAt(f).name)?.ky : undefined} />
       </ThreeCanvas>
       </div>
       {fl > 0 && <AbsoluteFill style={{backgroundColor: '#fff', opacity: fl}} />}

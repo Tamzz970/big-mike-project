@@ -1,4 +1,4 @@
-# Big Mike - render (v1 = folder 02_big_mike, v2 = folder 02_big_mike_v2; default sekarang v2)
+# Big Mike - render versi 1 (tanpa audio)
 
 Video: 540x960 (Preview) atau 1080x1920 (Video), 30 fps, 1.971 frame, sekitar 65,7 detik.
 
@@ -22,6 +22,12 @@ Perkiraan: lambat. Di sandbox-ku satu frame butuh sekitar 15 detik (1 CPU).
     ffmpeg -i out/big_mike_Preview_noaudio.mp4 -i final_mix.m4a -map 0:v -map 1:a -c:v copy -c:a copy -shortest big_mike_final.mp4
 
 ## Memilih versi
-    VIDEO=02_big_mike    npx remotion render src/index.ts Preview out/v1.mp4 ...   # v1 tetap utuh
-    VIDEO=02_big_mike_v2 npx remotion render src/index.ts Preview out/v2.mp4 ...   # v2 (bayangan matahari mengikuti set jauh)
+    VIDEO=02_big_mike     npx remotion render src/index.ts Preview out/v1.mp4  --concurrency=2 --gl=swangle   # V1 tetap utuh
+    VIDEO=02_big_mike_v2b npx remotion render src/index.ts Preview out/v2b.mp4 --concurrency=2 --gl=swangle   # V2 baru (default sekarang)
 Di GitHub Actions, ubah baris `VIDEO:` di .github/workflows/render.yml.
+Root.tsx tidak berisi nama cerita: ia memuat engine, dan remotion.config.ts memilih folder cerita lewat VIDEO (default 02_big_mike_v2b).
+
+## Menerapkan zip perubahan di proyek V1 yang sudah ada
+    unzip -o big_mike_v2b_changes.zip -d tmp_v2b
+    cp -r tmp_v2b/big_mike_project_v2b/. .
+    rm -rf tmp_v2b
