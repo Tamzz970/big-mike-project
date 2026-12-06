@@ -25,7 +25,7 @@ jobs:
       - name: Checks (gates)
         run: npx tsx --tsconfig src/videos/02_big_mike_v3/tsconfig.json src/engine/check/gates.ts
       - name: Render (no audio)
-        run: npx remotion render src/index.ts ${{ inputs.size }} out/big_mike_${{ inputs.size }}_noaudio.mp4 --codec h264 --concurrency=4 --gl=swangle
+        run: npx remotion render src/index.ts ${{ inputs.size }} out/big_mike_${{ inputs.size }}_noaudio.mp4 --codec h264 --concurrency=2 --timeout=120000 --gl=swangle
       - uses: actions/upload-artifact@v4
         with:
           name: big_mike_${{ inputs.size }}
