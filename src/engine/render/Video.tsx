@@ -191,6 +191,8 @@ const Inner: React.FC<{f: number; rt: number; width: number; height: number}> = 
   const tod = todAt(f), FG = LOOK_FOG[tod];   // LOOK
   setCharTint(new THREE.Color(LOOK_CHAR_TINT[tod]).lerp(new THREE.Color('#a3aedb'), k));
   { const sh = shotAt(f), sw = st.extra.includes('sunsweep') ? (sh.t - 0.5) * 2 : 0; setFaceLight(tod, k, sunOffset(LOOK_LIGHT[tod].sunOff, sw)); }   // engine v2
+  // V3: azimuth of the sun for the characters' silhouette shadows (the same sunOff the Lights use, incl. the story's LIGHT_TUNE)
+  const sunAng = (() => { const TN = (SL as any).LIGHT_TUNE ? (SL as any).LIGHT_TUNE(shotAt(f).name) : null, v = sunOffset((TN && TN.sunOff) || LOOK_LIGHT[tod].sunOff, 0); return {yaw: Math.atan2(v.x, v.z), elev: Math.atan2(v.y, Math.hypot(v.x, v.z))}; })();
   const bg = new THREE.Color(LOOK_BG[tod]).lerp(new THREE.Color('#1a2350'), k), fogC = new THREE.Color(FG.color).lerp(new THREE.Color('#1a2350'), k);
   const voice = (getInputProps() as any).voice !== false;
   return (
@@ -204,7 +206,7 @@ const Inner: React.FC<{f: number; rt: number; width: number; height: number}> = 
         <Rig c={cc} />
         <Lights f={f} extra={st.extra} at={cc.anchor} />
         <SetBefore d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
-        {st.people.map((p, i) => (!p.bg || Math.abs(p.p[0] - cam.x) < 32) && <Character key={i} c={p} f={f} cam={cam} vel={vel[i]} />)}
+        {st.people.map((p, i) => (!p.bg || Math.abs(p.p[0] - cam.x) < 32) && <Character key={i} c={p} f={f} cam={cam} vel={vel[i]} sunYaw={sunAng.yaw} sunElev={sunAng.elev} />)}
         <SetAfter d={d} f={f} st={st} cam={cam} vel={vel} tod={tod} />
         <FX f={f} people={st.people} carts={st.carts} cam={cam} />
         <Post k={k} focus={cc.focus} cInf={cc.cInf} tod={tod} anchor={cc.anchor} satK={((SL as any).LIGHT_TUNE && (SL as any).LIGHT_TUNE(shotAt(f).name)?.satK) || 1} ky={(SL as any).LIGHT_TUNE ? (SL as any).LIGHT_TUNE(shotAt(f).name)?.ky : undefined} />

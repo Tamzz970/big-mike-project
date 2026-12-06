@@ -21,13 +21,15 @@ Perkiraan: lambat. Di sandbox-ku satu frame butuh sekitar 15 detik (1 CPU).
 ## Menempelkan audio setelah render
     ffmpeg -i out/big_mike_Preview_noaudio.mp4 -i final_mix.m4a -map 0:v -map 1:a -c:v copy -c:a copy -shortest big_mike_final.mp4
 
-## Memilih versi
-    VIDEO=02_big_mike     npx remotion render src/index.ts Preview out/v1.mp4  --concurrency=2 --gl=swangle   # V1 tetap utuh
-    VIDEO=02_big_mike_v2b npx remotion render src/index.ts Preview out/v2b.mp4 --concurrency=2 --gl=swangle   # V2 baru (default sekarang)
+## Memilih versi (semua tetap utuh)
+    VIDEO=02_big_mike     npx remotion render src/index.ts Preview out/v1.mp4  --concurrency=2 --gl=swangle   # V1
+    VIDEO=02_big_mike_v2b npx remotion render src/index.ts Preview out/v2.mp4  --concurrency=2 --gl=swangle   # V2 (cahaya baru)
+    VIDEO=02_big_mike_v3  npx remotion render src/index.ts Preview out/v3.mp4  --concurrency=2 --gl=swangle   # V3 (default sekarang)
 Di GitHub Actions, ubah baris `VIDEO:` di .github/workflows/render.yml.
-Root.tsx tidak berisi nama cerita: ia memuat engine, dan remotion.config.ts memilih folder cerita lewat VIDEO (default 02_big_mike_v2b).
+Root.tsx tidak berisi nama cerita: ia memuat engine, dan remotion.config.ts memilih folder cerita lewat VIDEO (default 02_big_mike_v3).
+Perubahan engine V3 hanya aktif kalau cerita mengekspor bendera (FACE_INK, CHAR_SHADOW, WALK_V3, SUN_REMOTE, LIGHT_TUNE); V1 dan V2 tidak mengekspornya, jadi hasilnya sama seperti sebelumnya.
 
-## Menerapkan zip perubahan di proyek V1 yang sudah ada
-    unzip -o big_mike_v2b_changes.zip -d tmp_v2b
-    cp -r tmp_v2b/big_mike_project_v2b/. .
-    rm -rf tmp_v2b
+## Menerapkan zip perubahan di proyek yang sudah ada
+    unzip -o big_mike_v3_changes.zip -d tmp_v3
+    cp -r tmp_v3/big_mike_project_v3/. .
+    rm -rf tmp_v3

@@ -2,7 +2,13 @@
 // texture (cached by key) and mounted on an alpha-tested plane by rig.tsx. Units are metres; canvas drawings use a
 // y-DOWN frame whose origin is the part's pivot (anchor).
 import * as THREE from 'three';
+import * as SL from '@story/look';   // optional story hook FACE_INK = {bold, minPx} (V3)
 export const INK = '#241726';
+/** V3 face ink: static boldness of the head outline + facial strokes (story FACE_INK.bold) and the minimum on-screen stroke width in px (FACE_INK.minPx).
+ *  Face textures are drawn in "bold variants" (key suffix :bN); BK is the multiplier used while one is being drawn. Default 1 = the original textures. */
+export const FACE_INK: {bold: number; minPx: number} | null = (SL as any).FACE_INK ?? null;
+let BK = 1;
+export function withBold<T>(k: number, fn: () => T): T { const o = BK; BK = k; try { return fn(); } finally { BK = o; } }
 
 // ---------- skeleton (metres, adult, before Look.scale) ----------
 export const SK = {
@@ -75,6 +81,7 @@ export const SHAPES: Record<Who, Shape> = {   // FACES: all heads are balls now 
 type Pt = [number, number];
 /** filled brush stroke along a quadratic curve p0-c-p1 with width w0 -> wm (middle) -> w1 (pointed or blunt ends) */
 function brush(g: G, p0: Pt, c: Pt, p1: Pt, w0: number, wm: number, w1: number, col = INK) {
+  w0 *= BK; wm *= BK; w1 *= BK;
   const N = 18, L: Pt[] = [], R: Pt[] = [];
   for (let i = 0; i <= N; i++) {
     const t = i / N, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), d = t * t;
@@ -89,7 +96,7 @@ function brush(g: G, p0: Pt, c: Pt, p1: Pt, w0: number, wm: number, w1: number, 
   if (w1 > 0.004) { g.beginPath(); g.arc(p1[0], p1[1], w1 / 2, 0, 7); g.fill(); }
 }
 /** brush-weight outline: the ink shape shifted down/back, painted UNDER the fill -> heavier lower edge, lighter top edge */
-function inkUnder(g: G, path: () => void, k = 1) { g.save(); g.translate(INK_DX * k * 0.5, INK_DY * k * 0.5); rawInk++; g.beginPath(); path(); g.lineWidth = OUT * 0.6; g.strokeStyle = INK; g.stroke(); rawInk--; g.fillStyle = INK; g.fill(); g.restore(); }
+function inkUnder(g: G, path: () => void, k = 1) { g.save(); g.translate(INK_DX * k * 0.5 * BK, INK_DY * k * 0.5 * BK); rawInk++; g.beginPath(); path(); g.lineWidth = OUT * 0.6; g.strokeStyle = INK; g.stroke(); rawInk--; g.fillStyle = INK; g.fill(); g.restore(); }
 function poly(g: G, pts: Pt[]) { g.moveTo(...pts[0]); for (const p of pts.slice(1)) g.lineTo(...p); g.closePath(); }
 /** head silhouette: superellipse with jaw widening, shear and (side view) a forward chin */
 function headPts(who: Who, view: View, rx: number, ry: number): Pt[] {
@@ -220,9 +227,13 @@ type G = CanvasRenderingContext2D;
 export type PartTex = {key: string; tex: THREE.Texture; w: number; h: number; ax: number; ay: number};
 const cache = new Map<string, PartTex>();
 function mk(key: string, w: number, h: number, ax: number, ay: number, ppm: number, draw: (g: G) => void): PartTex {
+  if (BK !== 1) key += ':b' + BK;
   const hit = cache.get(key); if (hit) return hit;
   const c = document.createElement('canvas'); c.width = Math.ceil(w * ppm); c.height = Math.ceil(h * ppm);
-  const g = c.getContext('2d')!; g.lineJoin = 'round'; g.lineCap = 'round'; installInk(g);
+  const g = c.getContext('2d')!; g.lineJoin = 'round'; g.lineCap = 'round';
+  if (BK !== 1) { const d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'lineWidth')!, k = BK;   // bold variant: every stroke width x BK
+    Object.defineProperty(g, 'lineWidth', {get: () => d.get!.call(g), set: (v: number) => d.set!.call(g, v * k), configurable: true}); }
+  installInk(g);
   g.translate(ax * ppm, ay * ppm); g.scale(ppm, ppm); draw(g);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const p = {key, tex: t, w, h, ax, ay}; cache.set(key, p); return p;

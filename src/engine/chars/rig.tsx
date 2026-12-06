@@ -4,7 +4,10 @@
 // Limbs use an ink layer + fill layer per segment (all inks below all fills) so joints read as one continuous stroke.
 import React from 'react';
 import * as THREE from 'three';
-import {CART_K, SK, LOOKS, FACE, Who, View, Expr, Vis, HandK, EXPR, PartTex, InkFill, limbTex, handTex, footTex, bodyTex, headTex, hatTex, eyesTex, browsTex, mouthTex, accTex, basketTex, sweatTex} from './charparts';
+import {CART_K, SK, LOOKS, FACE, Who, View, Expr, Vis, HandK, EXPR, PartTex, InkFill, limbTex, handTex, footTex, bodyTex, headTex, hatTex, eyesTex, browsTex, mouthTex, accTex, basketTex, sweatTex, withBold, FACE_INK} from './charparts';
+import {useThree} from '@react-three/fiber';
+import * as SL from '@story/look';   // optional story hooks (V3): FACE_INK (via charparts), CHAR_SHADOW, WALK_V3
+const CHAR_SHADOW = !!(SL as any).CHAR_SHADOW, WALK_V3 = !!(SL as any).WALK_V3;
 
 type V3 = [number, number, number];
 export type ActName = 'idle' | 'walk' | 'talk' | 'push' | 'point' | 'cross' | 'flex' | 'shrug' | 'slump' | 'bounce' | 'cheer' | 'tired' | 'tiredWalk'
@@ -69,7 +72,7 @@ function blend(a: Pose, b: Pose, k: number): Pose {
   return o;
 }
 
-type Ctx = {f: number; t: number; lf: number; s: number; view: View; pace: number; dir: number; pointUp: boolean; scale: number};
+type Ctx = {f: number; t: number; lf: number; s: number; view: View; pace: number; dir: number; pointUp: boolean; scale: number; spd?: number};
 const blinkAt = (f: number, s: number) => {
   const per = 78 + Math.floor(hash(s * 3.1) * 64), ph = (f + Math.floor(hash(s + 9) * per)) % per, cyc = Math.floor((f + Math.floor(hash(s + 9) * per)) / per);
   return ph < 3 || (hash(cyc * 1.7 + s) > 0.65 && ph >= 6 && ph < 8);
@@ -99,7 +102,28 @@ function idle(c: Ctx): Pose {
   p.blink = blinkAt(c.f, s);
   return p;
 }
+/** V3 walk (only when the renderer passes the real ground speed `spd`; the camera solver keeps the old pose):
+ *  stride + lift scale with speed (no foot-skating at the start / end of a walk), knee bends, arms swing against the legs, two body bobs per cycle, hips + shoulders counter-rotate. */
+function walkV3(c: Ctx, amp: number, pace: number): Pose {
+  const p = idle(c), ph = TAU * pace * c.t + c.s * 2, a = amp * sm(c.spd ?? 1), sn = Math.sin(ph), cs = Math.cos(ph);
+  p.look = 0;
+  if (c.view === 'side') {
+    p.lR = legSide(ph, 0.46 * a, 1.15 * a); p.lL = legSide(ph + Math.PI, 0.46 * a, 1.15 * a);   // knee bend scales with the stride too
+    p.aR = [-0.62 * a * Math.sin(ph - 0.3), 0.2 + 0.55 * pos(-Math.sin(ph - 0.7)) * a, 0];
+    p.aL = [0.62 * a * Math.sin(ph - 0.3), 0.2 + 0.55 * pos(Math.sin(ph - 0.7)) * a, 0];
+    p.lean = 0.07 * a; p.hd = -0.045 * a * Math.sin(2 * ph - 0.9); p.tilt = 0.02 * a * sn;
+  } else {
+    const leg = (q: number, sg: number): Leg => { const up = pos(Math.cos(q)); return [0.035 + sg * 0.1 * up * a, -sg * 0.34 * Math.pow(up, 1.3) * a, 0.18 * up * a, 0.4 * a * Math.pow(up, 1.5)]; };
+    p.lR = leg(ph, 1); p.lL = leg(ph + Math.PI, -1);
+    p.aR = [0.1 + 0.1 * a * cs, 0.2 + 0.34 * a * pos(-cs), 0]; p.aL = [0.1 - 0.1 * a * cs, 0.2 + 0.34 * a * pos(cs), 0];   // arm opposite to the leg
+    p.x = 0.03 * a * sn; p.tilt = -0.055 * a * sn; p.hd = 0.05 * a * Math.sin(ph - 0.6) - 0.02 * a * sn;
+  }
+  p.y = 0.026 * a * (0.5 + 0.5 * Math.cos(2 * ph));            // body is highest at the passing position, lowest at double support
+  p.hat = 0.014 * a * Math.sin(2 * ph - 1.5); p.hy = -0.008 * a * Math.cos(2 * ph - 0.8); p.tsy = 1 + 0.02 * a * Math.cos(2 * ph + 0.4);
+  return p;
+}
 function walk(c: Ctx, amp = 1, pace = c.pace): Pose {
+  if (WALK_V3 && c.spd !== undefined) return walkV3(c, amp, pace);
   const p = idle(c), ph = TAU * pace * c.t + c.s * 2;
   p.look = 0;
   if (c.view === 'side') {
@@ -293,9 +317,9 @@ function viseme(f: number, s: number): Vis {
   if (Math.floor((f + s * 11) / 3) % 6 === 5) return 'M';
   return h < 0.12 ? 'M' : h < 0.55 ? 'A' : h < 0.8 ? 'E' : 'O';
 }
-export function computePose(c: PersonP, f: number, view: View, dir: number, cam?: THREE.Vector3): Pose {
+export function computePose(c: PersonP, f: number, view: View, dir: number, cam?: THREE.Vector3, spd?: number): Pose {
   const L = LOOKS[c.who], s = c.seed ?? (c.who.length * 1.37 + c.p[0] * 3.1 + c.p[2] * 1.7);
-  const ctx: Ctx = {f, t: f / 30, lf: c.lf ?? f, s, view, pace: c.pace ?? 1.45, dir, pointUp: !!c.pointUp, scale: L.scale ?? 1};
+  const ctx: Ctx = {f, t: f / 30, lf: c.lf ?? f, s, view, pace: c.pace ?? 1.45, dir, pointUp: !!c.pointUp, scale: L.scale ?? 1, spd};
   let p = ACTS[c.act ?? 'idle'](ctx); p.expr = c.expr ?? 'neutral';
   if (c.from && (c.k ?? 1) < 1) {
     const q = ACTS[c.from.act]({...ctx, lf: 999}); q.expr = c.from.expr ?? p.expr;
@@ -341,11 +365,19 @@ const tintOf = (m: THREE.MeshBasicMaterial, k: string) => { const far = k.endsWi
 export function setCharTint(c: THREE.Color) { TINT.copy(c); mats.forEach((m, k) => tintOf(m, k)); }
 function mat(p: PartTex, far = false) {
   const k = p.key + (far ? '#far' : ''); let m = mats.get(k);
-  if (!m) { m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, toneMapped: !isFace(k)}); tintOf(m, k); mats.set(k, m); }   // FACES: toneMapped off -> no tone-map grey on white faces
+  if (!m) { m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: FACE_INK && isFace(k) ? 0.3 : 0.5, alphaToCoverage: true, side: THREE.DoubleSide, toneMapped: !isFace(k)}); tintOf(m, k); mats.set(k, m); }   // FACES: toneMapped off -> no tone-map grey on white faces
   return m;
 }
-const Part: React.FC<{p: PartTex; x?: number; y?: number; z?: number; sx?: number; sy?: number; far?: boolean}> = ({p, x = 0, y = 0, z = 0, sx = 1, sy = 1, far}) =>
-  <mesh geometry={unit} material={mat(p, far)} position={[(p.w / 2 - p.ax) * sx + x, (p.ay - p.h / 2) * sy + y, z]} scale={[p.w * sx, p.h * sy, 1]} layers={NOINK} />;
+/** V3: the same cut-out tree is rendered twice - visible (faces the camera) and as an invisible shadow caster that faces the SUN, so the sun's shadow map
+ *  contains the character's real silhouette (a billboard lit edge-on would only throw a thin line). */
+const ShadowCtx = React.createContext(false);
+const shadowMats = new Map<string, THREE.MeshBasicMaterial>();
+const shadowMat = (p: PartTex) => { let m = shadowMats.get(p.key); if (!m) { m = new THREE.MeshBasicMaterial({map: p.tex, alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false, depthWrite: false}); shadowMats.set(p.key, m); } return m; };
+const Part: React.FC<{p: PartTex; x?: number; y?: number; z?: number; sx?: number; sy?: number; far?: boolean; cast?: boolean}> = ({p, x = 0, y = 0, z = 0, sx = 1, sy = 1, far, cast = true}) => {
+  const sh = React.useContext(ShadowCtx);
+  if (sh && !cast) return null;                                  // faces / features do not cast
+  return <mesh geometry={unit} material={sh ? shadowMat(p) : mat(p, far)} position={[(p.w / 2 - p.ax) * sx + x, (p.ay - p.h / 2) * sy + y, z]} scale={[p.w * sx, p.h * sy, 1]} layers={NOINK} castShadow={sh} />;
+};
 const IF: React.FC<{t: InkFill; sy?: number; far?: boolean; z?: number}> = ({t, sy = 1, far, z = 0}) => <><Part p={t.ink} sy={sy} far={far} z={z} /><Part p={t.fill} sy={sy} far={far} z={z + 0.0015} /></>;
 
 const ZT: Record<View, {lL: number; lR: number; body: number; aL: number; aR: number; head: number}> = {
@@ -354,8 +386,19 @@ const ZT: Record<View, {lL: number; lR: number; body: number; aL: number; aR: nu
   back: {lL: 0, lR: 0.0004, body: 0.012, aL: 0.003, aR: 0.006, head: 0.036},
 };
 
-export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel?: THREE.Vector3 | null}> = ({c, f, cam, vel}) => {
+export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel?: THREE.Vector3 | null; sunYaw?: number; sunElev?: number}> = ({c, f, cam, vel, sunYaw = 0, sunElev = 0.7}) => {
   const L = LOOKS[c.who], S = L.scale ?? 1, hk = L.headK ?? 1, big = !!L.bigArms;
+  const {camera, size} = useThree();
+  // V3 face ink: static boldness x a distance factor so the thinnest facial stroke never drops below FACE_INK.minPx on screen
+  // (root cause of the fading faces: world-sized strokes + alphaTest 0.5 on mip-averaged alpha -> a stroke thinner than ~1 px is discarded)
+  let bk = 1;
+  if (FACE_INK) {
+    const dist = Math.hypot(cam.x - c.p[0], cam.y - (c.p[1] + 1.4 * S), cam.z - c.p[2]) || 1;
+    const ppm = size.height / (2 * Math.tan(THREE.MathUtils.degToRad((camera as any).fov || 42) / 2) * dist);   // screen px per metre at the character
+    const k0 = FACE_INK.minPx / (0.0125 * FACE_INK.bold * ppm), K = [1, 1.3, 1.7, 2.2, 2.9, 3.8].find((v) => v >= k0) ?? 3.8;
+    bk = Math.round(FACE_INK.bold * K * 100) / 100;
+  }
+  const BOLD = <T,>(fn: () => T): T => (bk === 1 ? fn() : withBold(bk, fn));
   const yaw = Math.atan2(cam.x - c.p[0], cam.z - c.p[2]);
   // ---- view from motion relative to the camera: across = side view (facing the way it moves), toward = front, away = back
   let view: View = c.view && c.view !== 'auto' ? c.view : 'front', dir = c.dir ?? 1;
@@ -366,7 +409,7 @@ export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel
     if (c.dir === undefined) dir = vx >= 0 ? 1 : -1;
   }
   if (view !== 'side' && c.dir === undefined) dir = 1;
-  const p = computePose(c, f, view, dir, cam);
+  const p = computePose(c, f, view, dir, cam, WALK_V3 && vel ? Math.min(1, sp / 0.034) : undefined);
   const side = view === 'side', back = view === 'back', sg = side ? 1 : -1, Z = ZT[view];
   // ---- textures (cached)
   const thigh = limbTex('leg', SK.T), shin = limbTex('shin', SK.S),   /* SHAPE: tapered lower segments */ foot = footTex(side ? 'side' : 'front', L.shoe ?? '#2a1d1a', L.outfit === 'dress');
@@ -400,11 +443,11 @@ export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel
   };
   const shx = side ? [-0.025, 0.02] : [-SK.SX, SK.SX], hipx = side ? [-0.012, 0.012] : [-SK.HX, SK.HX];
   const turn = side ? 1.15 : p.turn, rx = SK.RX * hk, ry = SK.RY * hk;
-  const hat = hatTex(c.who, view);
+  const hat = BOLD(() => hatTex(c.who, view));
   const drip = (f * 0.004) % 0.09;
-  return (
-    <group position={c.p} rotation={[0, yaw, 0]}>
-      <mesh geometry={blobGeo} material={blobMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]} scale={[0.27 * S, 0.15 * S, 1]} />
+  // shadow length: a low sun would stretch the silhouette 4x and turn it into a thin line; squash the caster so the shadow keeps the length of a ~38 deg sun (1.3 x height) - same direction, readable shape
+  const shK = Math.min(1.2, Math.max(0.2, Math.tan(sunElev) / Math.tan(0.66)));
+  const tree = (
       <group scale={[dir * S / Math.sqrt(p.sq), S * p.sq, S]}>
         <group position={[0, hipY, 0]}>
           {leg(p.lL, sg, hipx[0], Z.lL, side)}
@@ -415,13 +458,13 @@ export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel
             {arm(p.aR, 1, shx[1], Z.aR, false, p.stR, p.hR, !!c.basket)}
             <group position={[0, SK.NECK * p.tsy + p.sh * 0.6 + p.hy, Z.head]} rotation={[0, 0, p.hd]}>
               <group position={[0, SK.HC * hk, 0]}>
-                <Part p={headTex(c.who, view)} />
+                <Part p={BOLD(() => headTex(c.who, view))} />
                 {/* FACES: 3/4 turn - features slide up to ~0.16 m*turn toward the look side and compress; eyes sit low and close under the brows */}
                 {!back && <group position={[(side ? 0.12 : 0.16) * turn * hk, p.lookY * hk, 0.002]} scale={[hk * (1 - 0.22 * Math.min(1, Math.abs(turn))), hk, 1]}>
-                  <Part p={eyesTex(eyeK, p.look * 2.2)} x={p.look * 0.024} y={-0.004} z={0.001} />
-                  <Part p={browsTex(ex.b)} x={p.look * 0.014} y={0.066 + p.brow} z={0.0015} />
-                  <Part p={mouthTex(ex.m, p.vis)} x={p.look * 0.016 + (side ? 0.012 : 0)} y={-0.112} z={0.001} />
-                  <Part p={accTex(c.who)} z={0.002} />
+                  <Part p={BOLD(() => eyesTex(eyeK, p.look * 2.2))} x={p.look * 0.024} y={-0.004} z={0.001} cast={false} />
+                  <Part p={BOLD(() => browsTex(ex.b))} x={p.look * 0.014} y={0.066 + p.brow} z={0.0015} cast={false} />
+                  <Part p={BOLD(() => mouthTex(ex.m, p.vis))} x={p.look * 0.016 + (side ? 0.012 : 0)} y={-0.112} z={0.001} cast={false} />
+                  <Part p={BOLD(() => accTex(c.who))} z={0.002} cast={false} />
                 </group>}
                 {hat && <Part p={hat} y={p.hat} x={side ? 0.01 : 0} z={0.006} />}
                 {p.sweat > 0.5 && !back && <Part p={sweatTex()} x={rx * 0.92} y={ry * 0.45 - drip} z={0.008} />}
@@ -430,6 +473,14 @@ export const Character: React.FC<{c: PersonP; f: number; cam: THREE.Vector3; vel
           </group>
         </group>
       </group>
+  );
+  return (
+    <group position={c.p}>
+      <group rotation={[0, yaw, 0]}>
+        {!CHAR_SHADOW && <mesh geometry={blobGeo} material={blobMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]} scale={[0.27 * S, 0.15 * S, 1]} />}
+        {tree}
+      </group>
+      {CHAR_SHADOW && <ShadowCtx.Provider value={true}><group rotation={[0, sunYaw, 0]} scale={[1, shK, 1]}>{tree}</group></ShadowCtx.Provider>}
     </group>
   );
 };
